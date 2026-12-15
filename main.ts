@@ -21,6 +21,9 @@ import { DOSSIER_MAX_BYTES, DOSSIER_MAX_IMAGES, DossierError, GAME_PATH_MAX_BYTE
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+const twinLanternsEntry = 'Twin Lanterns spot-the-difference entry';
+const twinLanternsScenes = ['Harbour Dawn', 'Market Morning', 'Lantern Garden', 'Night Train', 'Bakery Lane', 'Mountain Camp'];
+if (twinLanternsScenes.length !== 6) throw new Error(`${twinLanternsEntry}: expected six scenes`);
 
 mkdirSync(out, { recursive: true });
 cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
