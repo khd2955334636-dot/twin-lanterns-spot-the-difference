@@ -26,7 +26,7 @@ const state = {
   level: 0, diff: 1, found: new Set(), score: 0, totalScore: 0,
   mistakes: 0, hintsLeft: 2, streak: 0, timeLeft: 180, startedAt: 0,
   message: '', messageUntil: 0, hintId: null, hintUntil: 0,
-  shakeUntil: 0, particles: [], rings: [], cross: { x: 280, y: 210, side: 0, shown: false },
+  shakeUntil: 0, particles: [], rings: [], floaters: [], misses: [], winFxAt: 0, cross: { x: 280, y: 210, side: 0, shown: false },
   unlocked: 1, best: Number(localStorage.getItem('twin-lanterns-best') || 0),
 };
 
@@ -47,6 +47,8 @@ function startLevel(index, keepTotal = true) {
   state.hintId = null;
   state.particles = [];
   state.rings = [];
+  state.floaters = [];
+  state.misses = [];
   state.screen = 'play';
   state.startedAt = performance.now();
   flash(`${level().name}: find ${level().diffs.length} differences.`);
@@ -77,6 +79,8 @@ function guess(px, py) {
     state.rings.push({ x: hit.x, y: hit.y, r: hit.r, born: performance.now() });
     burst(LEFT.x + hit.x, LEFT.y + hit.y, '#ffd166');
     burst(RIGHT.x + hit.x, RIGHT.y + hit.y, '#06d6a0');
+    state.floaters.push({ x: LEFT.x + hit.x, y: LEFT.y + hit.y - hit.r, text: `+${gained}`, colour: '#06d6a0', born: performance.now() });
+    state.floaters.push({ x: RIGHT.x + hit.x, y: RIGHT.y + hit.y - hit.r, text: `+${gained}`, colour: '#ffd166', born: performance.now() });
     playFound(state.streak);
     flash(`${hit.label}! +${gained} — ${remaining()} to go.`);
     if (remaining() === 0) winLevel();
@@ -84,7 +88,10 @@ function guess(px, py) {
     state.mistakes += 1;
     state.streak = 0;
     state.timeLeft = Math.max(0, state.timeLeft - 5);
-    state.shakeUntil = performance.now() + 260;
+    state.shakeUntil = performance.now() + 320;
+    state.misses.push({ x: px, y: py, born: performance.now() });
+    state.floaters.push({ x: LEFT.x + px, y: LEFT.y + py - 24, text: '−5s', colour: '#ff5d73', born: performance.now() });
+    state.floaters.push({ x: RIGHT.x + px, y: RIGHT.y + py - 24, text: '−5s', colour: '#ff5d73', born: performance.now() });
     playMiss();
     const left = DIFFS[state.diff].mistakes - state.mistakes;
     flash(left > 0 ? `Not a difference. −5s, ${left} mistakes left.` : 'Not a difference.');
@@ -161,14 +168,14 @@ function drawBackground(now) {
   g.globalAlpha = 1;
   // hanging lanterns
   for (let i = 0; i < 7; i++) {
-    const x = 90 + i * 185, sway = Math.sin(now / 1100 + i * 1.7) * 7, y = 34 + (i % 2) * 16;
+    const x = 90 + i * 185, sway = Math.sin(now / 1100 + i * 1.7) * 7, y = 8 + (i % 2) * 10; const dim = x > 430 && x < 850 ? 0.35 : 1; g.globalAlpha = dim;
     g.strokeStyle = 'rgba(255,230,180,0.4)'; g.lineWidth = 2;
     g.beginPath(); g.moveTo(x, 0); g.lineTo(x + sway, y); g.stroke();
     const glow = g.createRadialGradient(x + sway, y + 20, 2, x + sway, y + 20, 52);
     glow.addColorStop(0, 'rgba(255,190,80,0.5)'); glow.addColorStop(1, 'rgba(255,190,80,0)');
     g.fillStyle = glow; g.beginPath(); g.arc(x + sway, y + 20, 52, 0, Math.PI * 2); g.fill();
     g.fillStyle = ['#ffcf56', '#ff8fa3', '#90e0ef'][i % 3];
-    g.beginPath(); g.ellipse(x + sway, y + 20, 15, 19, 0, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.ellipse(x + sway, y + 18, 12, 15, 0, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1;
   }
 }
 
@@ -183,7 +190,10 @@ function drawPicture(origin, elements, now) {
   // found markers
   for (const d of level().diffs) {
     if (!state.found.has(d.id)) continue;
-    const pulse = 1 + Math.sin(now / 260) * 0.05;
+    const ring = state.rings.find((r) => r.x === d.x && r.y === d.y);
+    const age = ring ? Math.min(1, (now - ring.born) / 380) : 1;
+    const pop = age < 1 ? 0.55 + 0.65 * (1 - Math.pow(1 - age, 3)) : 1;
+    const pulse = pop * (1 + Math.sin(now / 260) * 0.04);
     g.strokeStyle = '#06d6a0'; g.lineWidth = 5;
     g.beginPath(); g.arc(d.x, d.y, d.r * 0.92 * pulse, 0, Math.PI * 2); g.stroke();
     g.strokeStyle = 'rgba(255,255,255,0.9)'; g.lineWidth = 2;
@@ -191,6 +201,15 @@ function drawPicture(origin, elements, now) {
     g.fillStyle = '#06d6a0';
     g.beginPath(); g.arc(d.x + d.r * 0.72, d.y - d.r * 0.72, 11, 0, Math.PI * 2); g.fill();
     text('✓', d.x + d.r * 0.72, d.y - d.r * 0.72 + 1, 14, '#ffffff');
+  }
+  for (const m of state.misses) {
+    if (now - m.born > 900) continue;
+    g.globalAlpha = 1 - (now - m.born) / 900;
+    g.strokeStyle = '#ff5d73'; g.lineWidth = 6; g.lineCap = 'round';
+    g.beginPath();
+    g.moveTo(m.x - 14, m.y - 14); g.lineTo(m.x + 14, m.y + 14);
+    g.moveTo(m.x + 14, m.y - 14); g.lineTo(m.x - 14, m.y + 14);
+    g.stroke(); g.globalAlpha = 1;
   }
   // hint glow
   if (state.hintId && now < state.hintUntil) {
@@ -210,7 +229,7 @@ function drawHud(now) {
   text(`${level().name}  ·  Level ${state.level + 1}/${LEVELS.length}  ·  ${DIFFS[state.diff].name}`, 46, 140, 19, '#e9defc', 'left', 600);
 
   // remaining counter — the heart of the game
-  rr(500, 76, 280, 84, 18); g.fillStyle = 'rgba(255,246,236,0.12)'; g.fill();
+  rr(500, 76, 280, 84, 18); g.fillStyle = 'rgba(36,20,50,0.92)'; g.fill();
   g.strokeStyle = '#ffd166'; g.lineWidth = 2.5; g.stroke();
   text(`${remaining()}`, 640, 108, 46, '#ffd166', 'center', 800);
   text(remaining() === 1 ? 'difference left' : 'differences left', 640, 144, 17, '#fff6ec', 'center', 600);
@@ -342,7 +361,7 @@ function frame(now) {
     drawCrosshair();
     if (state.screen === 'win') {
       overlayPanel('🎉 Picture complete!', [
-        `${level().name} solved with ${Math.ceil(state.timeLeft)}s to spare.`,
+        `${'★'.repeat(state.mistakes === 0 ? 3 : state.mistakes <= 2 ? 2 : 1)}${'☆'.repeat(state.mistakes === 0 ? 0 : state.mistakes <= 2 ? 1 : 2)}  ${level().name} solved with ${Math.ceil(state.timeLeft)}s to spare.`,
         `Level score ${state.score} · Total ${state.totalScore}`,
         `Next: ${LEVELS[state.level + 1].name}`,
       ], [
@@ -352,7 +371,7 @@ function frame(now) {
       ]);
     } else if (state.screen === 'complete') {
       overlayPanel('🏆 Lantern Master!', [
-        'Every twin picture solved. The festival can begin!',
+        '★★★  Every twin picture solved. The festival can begin!',
         `Final total ${state.totalScore} · Best ${state.best}`,
       ], [
         { label: '▶  Play again', action: () => startLevel(0, false) },
@@ -368,7 +387,18 @@ function frame(now) {
       ]);
     }
   }
+  if ((state.screen === 'win' || state.screen === 'complete') && now - state.winFxAt > 420) {
+    state.winFxAt = now;
+    burst(200 + Math.random() * 880, 170 + Math.random() * 120, '#ffd166');
+  }
   drawParticles(now);
+  state.floaters = state.floaters.filter((f) => now - f.born < 1150);
+  for (const f of state.floaters) {
+    const t = (now - f.born) / 1150;
+    g.globalAlpha = 1 - t * t;
+    text(f.text, f.x, f.y - t * 58, 30, f.colour, 'center', 800);
+  }
+  g.globalAlpha = 1;
   g.restore();
   requestAnimationFrame(frame);
 }
@@ -461,6 +491,7 @@ if (shot) {
       state.rings.push({ x: d.x, y: d.y, r: d.r, born: performance.now() });
     }
     state.score = 1240; state.streak = n; state.timeLeft = 132;
+    state.floaters.push({ x: LEFT.x + level().diffs[n-1].x, y: LEFT.y + level().diffs[n-1].y - 40, text: '+320', colour: '#06d6a0', born: performance.now() });
     flash(`${level().diffs[n - 1].label}! +320 — ${remaining()} to go.`, 60000);
   } else if (shot === 'win') {
     startLevel(lv, false);
